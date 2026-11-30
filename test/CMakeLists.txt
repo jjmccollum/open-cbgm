@@ -53,6 +53,7 @@ add_test(NAME witness_weighted_path_cost COMMAND autotest -t witness_weighted_pa
 add_test(NAME witness_compare_self_and_rank_ancestors COMMAND autotest -t witness_compare_self_and_rank_ancestors)
 add_test(NAME witness_shared_comparison_index COMMAND autotest -t witness_shared_comparison_index)
 add_test(NAME witness_large_reading_set COMMAND autotest -t witness_large_reading_set)
+add_test(NAME witness_bulk_bitmap_comparisons COMMAND autotest -t witness_bulk_bitmap_comparisons)
 add_test(NAME witness_get_substemmata COMMAND autotest -t witness_get_substemmata)
 add_test(NAME witness_get_substemmata_single_solution COMMAND autotest -t witness_get_substemmata_single_solution)
 add_test(NAME textual_flow_constructor_1 COMMAND autotest -t textual_flow_constructor_1)

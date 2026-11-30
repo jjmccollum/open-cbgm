@@ -59,46 +59,37 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 		vertices.push_back(v);
 		//If this witness has no potential ancestors (i.e., if it has equal priority to the Ausgangstext),
 		//then there are no edges to add, and we can continue:
-		const auto & potential_ancestor_ids = wit.potential_ancestor_ids;
-		if (potential_ancestor_ids.empty()) {
+		const auto & potential_ancestors = wit.potential_ancestors;
+		if (potential_ancestors.empty()) {
 			continue;
 		}
 		//Otherwise, proceed to identify this witness's textual flow ancestor for this variation unit:
 		bool textual_flow_ancestor_found = false;
-		int con = -1;
-		int con_value = -1; //connectivity rank only changes when this value changes
 		//If the witness is extant, then attempt to find an ancestor within the connectivity limit that agrees with it here:
 		if (!wit_rdg.empty()) {
-			con = -1;
-			con_value = -1;
-			for (const auto & potential_ancestor_id : potential_ancestor_ids) {
-				//Update the connectivity rank if the connectivity value changes:
-				const auto & comp = wit.genealogical_comparisons.at(potential_ancestor_id);
-				int agreements = (int) comp.agreements.cardinality();
-				if (agreements != con_value) {
-					con_value = agreements;
-					con++;
-				}
+			const bool wit_rdg_in_stemma = ls.has_zero_weight_path(wit_rdg, wit_rdg);
+			for (const auto & ancestor : potential_ancestors) {
 				//If we reach the connectivity limit, then exit the loop early:
-				if (con == connectivity) {
+				if (ancestor.connectivity >= connectivity) {
 					break;
 				}
 				//If this potential ancestor agrees with the current witness here, then add an edge for it:
-				const auto ancestor_reading = reading_support.find(potential_ancestor_id);
+				const auto ancestor_reading = reading_support.find(ancestor.id);
 				if (ancestor_reading != reading_support.end()) {
 					const auto & potential_ancestor_rdg = ancestor_reading->second;
-					if (ls.path_exists(potential_ancestor_rdg, wit_rdg) && ls.get_path(potential_ancestor_rdg, wit_rdg).weight == 0) {
+					const bool agrees = (potential_ancestor_rdg == wit_rdg)
+						? wit_rdg_in_stemma
+						: ls.has_zero_weight_path(potential_ancestor_rdg, wit_rdg);
+					if (agrees) {
 						//Set the flag indicating that we've found a textual_flow_ancestor:
 						textual_flow_ancestor_found = true;
-						//Calculate the stability of the textual flow:
-						float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
 						//Add an edge to the graph connecting the textual flow ancestor to this witness:
 						textual_flow_edge e;
 						e.descendant = wit_id;
-						e.ancestor = potential_ancestor_id;
+						e.ancestor = ancestor.id;
 						e.type = flow_type::EQUAL;
-						e.connectivity = con;
-						e.strength = strength;
+						e.connectivity = ancestor.connectivity;
+						e.strength = ancestor.strength;
 						edges.push_back(e);
 						break;
 					}
@@ -108,43 +99,35 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 		//If the witness is lacunose or it does not have a potential ancestor that agrees with it within the connectivity limit,
 		//then each potential ancestor with a distinct reading within the connectivity limit is a textual flow ancestor:
 		if (!textual_flow_ancestor_found) {
-			con = -1;
-			con_value = -1;
-			list<string> distinct_rdgs = list<string>();
-			for (const auto & potential_ancestor_id : potential_ancestor_ids) {
-				//Update the connectivity rank if the connectivity value changes:
-				const auto & comp = wit.genealogical_comparisons.at(potential_ancestor_id);
-				int agreements = (int) comp.agreements.cardinality();
-				if (agreements != con_value) {
-					con_value = agreements;
-					con++;
-				}
+			vector<pair<const string *, bool>> distinct_rdgs;
+			for (const auto & ancestor : potential_ancestors) {
 				//If we reach the connectivity limit, then exit the loop early:
-				if (con == connectivity) {
+				if (ancestor.connectivity >= connectivity) {
 					break;
 				}
 				//If this potential ancestor has a reading we haven't encountered yet, then add an edge for it:
-				const auto ancestor_reading = reading_support.find(potential_ancestor_id);
+				const auto ancestor_reading = reading_support.find(ancestor.id);
 				if (ancestor_reading != reading_support.end()) {
 					const auto & potential_ancestor_rdg = ancestor_reading->second;
 					bool new_rdg = true;
-					for (const auto & rdg : distinct_rdgs) {
-						if (ls.path_exists(potential_ancestor_rdg, rdg) && ls.get_path(potential_ancestor_rdg, rdg).weight == 0) {
+					for (const auto & seen : distinct_rdgs) {
+						const bool equivalent = (potential_ancestor_rdg == *seen.first)
+							? seen.second
+							: ls.has_zero_weight_path(potential_ancestor_rdg, *seen.first);
+						if (equivalent) {
 							new_rdg = false;
 							break;
 						}
 					}
 					if (new_rdg) {
-						distinct_rdgs.push_back(potential_ancestor_rdg);
-						//Calculate the stability of the textual flow:
-						float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
+						distinct_rdgs.push_back({&potential_ancestor_rdg, ls.has_zero_weight_path(potential_ancestor_rdg, potential_ancestor_rdg)});
 						//Add an edge to the graph connecting the textual flow ancestor to this witness:
 						textual_flow_edge e;
 						e.descendant = wit_id;
-						e.ancestor = potential_ancestor_id;
+						e.ancestor = ancestor.id;
 						e.type = wit_rdg.empty() ? flow_type::LOSS : flow_type::CHANGE;
-						e.connectivity = con;
-						e.strength = strength;
+						e.connectivity = ancestor.connectivity;
+						e.strength = ancestor.strength;
 						edges.push_back(e);
 					}
 				}

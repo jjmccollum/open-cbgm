@@ -5,7 +5,9 @@
  *      Author: jjmccollum
  */
 
+#include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 #include <list>
@@ -23,6 +25,44 @@
 using namespace std;
 using namespace roaring;
 
+namespace {
+
+struct comparison_buffers {
+	vector<uint32_t> extant;
+	vector<uint32_t> agreements;
+	vector<uint32_t> prior;
+	vector<uint32_t> posterior;
+	vector<uint32_t> norel;
+	vector<uint32_t> unclear;
+	vector<uint32_t> explained;
+
+	void clear() {
+		extant.clear();
+		agreements.clear();
+		prior.clear();
+		posterior.clear();
+		norel.clear();
+		unclear.clear();
+		explained.clear();
+	}
+};
+
+struct ranked_ancestor {
+	const genealogical_comparison * comparison;
+	uint64_t agreements;
+};
+
+void populate_bitmap(Roaring & bitmap, const vector<uint32_t> & passages) {
+	if (passages.empty()) {
+		return;
+	}
+	bitmap.addMany(passages.size(), passages.data());
+	bitmap.runOptimize();
+	bitmap.shrinkToFit();
+}
+
+} // namespace
+
 /**
  * Default constructor.
  */
@@ -38,23 +78,35 @@ witness::witness(const string & _id, const apparatus & app, bool classic) {
 	//Set its ID:
 	id = _id;
 	//Now populate the its map of genealogical_comparisons, keyed by witness ID:
-	genealogical_comparisons = unordered_map<string, genealogical_comparison>();
 	const auto & list_wit = app.list_wit;
+	genealogical_comparisons.reserve(list_wit.size());
 	const auto & index = app.comparison_cache->get(app.variation_units);
 	const auto & primary_attestations = index.attestations_for(id);
+	comparison_buffers buffers;
 	for (const string & other_id : list_wit) {
-		//Initialize a genealogical_comparison data structure for this witness:
-		genealogical_comparison comp;
+		//Initialize a genealogical_comparison data structure in place for this witness:
+		auto inserted = genealogical_comparisons.emplace(other_id, genealogical_comparison());
+		genealogical_comparison & comp = inserted.first->second;
+		if (!inserted.second) {
+			comp = genealogical_comparison();
+		}
 		comp.primary_wit = id;
 		comp.secondary_wit = other_id;
-		comp.extant = Roaring();
-		comp.agreements = Roaring();
-		comp.prior = Roaring();
-		comp.posterior = Roaring();
-		comp.norel = Roaring();
-		comp.unclear = Roaring();
-		comp.explained = Roaring();
 		comp.cost = 0;
+
+		if (other_id == id) {
+			buffers.extant.clear();
+			buffers.extant.reserve(primary_attestations.size());
+			for (const auto & attestation : primary_attestations) {
+				buffers.extant.push_back(attestation.passage);
+			}
+			populate_bitmap(comp.extant, buffers.extant);
+			comp.agreements = comp.extant;
+			comp.explained = comp.extant;
+			continue;
+		}
+
+		buffers.clear();
 		const auto & secondary_attestations = index.attestations_for(other_id);
 		auto primary = primary_attestations.begin();
 		auto secondary = secondary_attestations.begin();
@@ -68,25 +120,32 @@ witness::witness(const string & _id, const apparatus & app, bool classic) {
 				++secondary;
 				continue;
 			}
-			const auto passage = primary->passage;
+			const uint32_t passage = primary->passage;
+			buffers.extant.push_back(passage);
+			if (primary->reading == secondary->reading) {
+				buffers.agreements.push_back(passage);
+				buffers.explained.push_back(passage);
+				++primary;
+				++secondary;
+				continue;
+			}
 			const auto relation = index.relationship(*primary, *secondary, app.variation_units[passage].stemma);
 			++primary;
 			++secondary;
 
-			comp.extant.add(passage);
-			if (relation.agrees) {
-				comp.agreements.add(passage);
-				comp.explained.add(passage);
+			if (relation.agrees()) {
+				buffers.agreements.push_back(passage);
+				buffers.explained.push_back(passage);
 				continue;
 			}
-			if (relation.prior) {
-				comp.prior.add(passage);
+			if (relation.prior()) {
+				buffers.prior.push_back(passage);
 			}
-			if (relation.posterior) {
-				comp.posterior.add(passage);
+			if (relation.posterior()) {
+				buffers.posterior.push_back(passage);
 				//The classic criterion is that only a reading equivalent or directly prior to another reading explains it:
-				if (!classic || relation.classic_explained) {
-					comp.explained.add(passage);
+				if (!classic || relation.classic_explained()) {
+					buffers.explained.push_back(passage);
 				}
 				//The open-cbgm criterion is more relaxed; any equivalent or prior reading explains another,
 				//and the cost is equal to the length of the path from the prior reading to the posterior reading:
@@ -94,11 +153,11 @@ witness::witness(const string & _id, const apparatus & app, bool classic) {
 					comp.cost += relation.weight;
 				}
 			}
-			if (!relation.prior && !relation.posterior) {
-				if (relation.common_ancestor) {
-					comp.norel.add(passage);
+			if (!relation.prior() && !relation.posterior()) {
+				if (relation.common_ancestor()) {
+					buffers.norel.push_back(passage);
 				} else {
-					comp.unclear.add(passage);
+					buffers.unclear.push_back(passage);
 				}
 			}
 			//The classic calculation of costs is just 1 in the case of any disagreement:
@@ -106,27 +165,44 @@ witness::witness(const string & _id, const apparatus & app, bool classic) {
 				comp.cost += 1;
 			}
 		}
-		//Add the completed genealogical_comparison to this witness's map:
-		genealogical_comparisons[other_id] = comp;
+		populate_bitmap(comp.extant, buffers.extant);
+		populate_bitmap(comp.agreements, buffers.agreements);
+		populate_bitmap(comp.prior, buffers.prior);
+		populate_bitmap(comp.posterior, buffers.posterior);
+		populate_bitmap(comp.norel, buffers.norel);
+		populate_bitmap(comp.unclear, buffers.unclear);
+		populate_bitmap(comp.explained, buffers.explained);
 	}
 	//Next, populate this witness's list of potential ancestors:
 	potential_ancestor_ids = list<string>();
+	potential_ancestors.clear();
 	//Start by collecting comparisons with genealogically prior witnesses in collation order:
-	list<const genealogical_comparison *> ancestors;
+	vector<ranked_ancestor> ancestors;
+	ancestors.reserve(list_wit.size());
 	for (const string & other_id : list_wit) {
 		const auto & comp = genealogical_comparisons.at(other_id);
 		if (comp.posterior.cardinality() > comp.prior.cardinality()) {
-			ancestors.push_back(&comp);
+			ancestors.push_back({&comp, comp.agreements.cardinality()});
 		}
 	}
 	//Then sort this list by number of agreements:
-	ancestors.sort([](const genealogical_comparison * c1, const genealogical_comparison * c2) {
-		return c1->agreements.cardinality() > c2->agreements.cardinality();
+	stable_sort(ancestors.begin(), ancestors.end(), [](const ranked_ancestor & c1, const ranked_ancestor & c2) {
+		return c1.agreements > c2.agreements;
 	});
 	//Now iterate through the sorted list,
-	//copying only the IDs of the witnesses that are genealogically prior to this witness:
-	for (const auto * comp : ancestors) {
-		potential_ancestor_ids.push_back(comp->secondary_wit);
+	//copying only the IDs and precomputed textual-flow metadata of genealogically prior witnesses:
+	potential_ancestors.reserve(ancestors.size());
+	int con = -1;
+	uint64_t con_value = numeric_limits<uint64_t>::max();
+	for (const auto & ancestor : ancestors) {
+		if (ancestor.agreements != con_value) {
+			con_value = ancestor.agreements;
+			++con;
+		}
+		const auto & comp = *ancestor.comparison;
+		const float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
+		potential_ancestor_ids.push_back(comp.secondary_wit);
+		potential_ancestors.push_back({comp.secondary_wit, con, strength});
 	}
 	//Initialize the stemmatic ancestors list as empty:
 	stemmatic_ancestor_ids = list<string>();
@@ -141,26 +217,34 @@ witness::witness(const string & _id, const list<genealogical_comparison> & _gene
 	//Set its ID:
 	id = _id;
 	//Then populate the its map of genealogical_comparisons, keyed by witness ID:
-	genealogical_comparisons = unordered_map<string, genealogical_comparison>();
-	for (genealogical_comparison comp : _genealogical_comparisons) {
-		string other_id = comp.secondary_wit;
-		genealogical_comparisons[other_id] = comp;
+	genealogical_comparisons.reserve(_genealogical_comparisons.size());
+	vector<ranked_ancestor> ancestors;
+	ancestors.reserve(_genealogical_comparisons.size());
+	for (const auto & comp : _genealogical_comparisons) {
+		genealogical_comparisons[comp.secondary_wit] = comp;
+		if (comp.posterior.cardinality() > comp.prior.cardinality()) {
+			ancestors.push_back({&comp, comp.agreements.cardinality()});
+		}
 	}
 	//Next, populate this witness's list of potential ancestors:
 	potential_ancestor_ids = list<string>();
-	//Start by constructing a list of genealogical comparisons with all other witnesses:
-	list<genealogical_comparison> comps = list<genealogical_comparison>(_genealogical_comparisons);
-	//Then sort this list by number of agreements:
-	comps.sort([](const genealogical_comparison & c1, const genealogical_comparison & c2) {
-		return c1.agreements.cardinality() > c2.agreements.cardinality();
+	potential_ancestors.clear();
+	//Sort genealogically prior comparisons by number of agreements, preserving collation order on ties:
+	stable_sort(ancestors.begin(), ancestors.end(), [](const ranked_ancestor & c1, const ranked_ancestor & c2) {
+		return c1.agreements > c2.agreements;
 	});
-	//Now iterate through the sorted list,
-	//copying only the IDs of the witnesses that are genealogically prior to this witness:
-	for (genealogical_comparison comp : comps) {
-		string other_id = comp.secondary_wit;
-		if (comp.posterior.cardinality() > comp.prior.cardinality()) {
-			potential_ancestor_ids.push_back(other_id);
+	potential_ancestors.reserve(ancestors.size());
+	int con = -1;
+	uint64_t con_value = numeric_limits<uint64_t>::max();
+	for (const auto & ancestor : ancestors) {
+		if (ancestor.agreements != con_value) {
+			con_value = ancestor.agreements;
+			++con;
 		}
+		const auto & comp = *ancestor.comparison;
+		const float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
+		potential_ancestor_ids.push_back(comp.secondary_wit);
+		potential_ancestors.push_back({comp.secondary_wit, con, strength});
 	}
 	//Initialize the stemmatic ancestors list as empty:
 	stemmatic_ancestor_ids = list<string>();

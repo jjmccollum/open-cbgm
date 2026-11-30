@@ -173,6 +173,13 @@ local_stemma::local_stemma(const xml_node & xml, const string & vu_id, const str
 	//Now use Dijkstra's algorithm to populate the map of shortest paths:
 	paths = map<pair<string, string>, local_stemma_path>();
 	populate_shortest_paths(adjacency_map, paths);
+	has_nontrivial_zero_weight_path = false;
+	for (const auto & kv : paths) {
+		if (kv.first.first != kv.first.second && kv.second.weight == 0) {
+			has_nontrivial_zero_weight_path = true;
+			break;
+		}
+	}
 }
 
 /**
@@ -209,6 +216,13 @@ local_stemma::local_stemma(const string & _id, const string & _label, const list
 	//Now use Dijkstra's algorithm to populate the map of shortest paths:
 	paths = map<pair<string, string>, local_stemma_path>();
 	populate_shortest_paths(adjacency_map, paths);
+	has_nontrivial_zero_weight_path = false;
+	for (const auto & kv : paths) {
+		if (kv.first.first != kv.first.second && kv.second.weight == 0) {
+			has_nontrivial_zero_weight_path = true;
+			break;
+		}
+	}
 }
 
 /**
@@ -273,6 +287,17 @@ bool local_stemma::path_exists(const string & r1, const string & r2) const {
  */
 local_stemma_path local_stemma::get_path(const string & r1, const string & r2) const {
 	return paths.at(pair<string, string>(r1, r2));
+}
+
+/**
+ * Given two reading IDs, checks if a zero-weight path exists between them in the local stemma.
+ */
+bool local_stemma::has_zero_weight_path(const string & r1, const string & r2) const {
+	if (r1 != r2 && !has_nontrivial_zero_weight_path) {
+		return false;
+	}
+	const auto found = paths.find(pair<string, string>(r1, r2));
+	return found != paths.end() && found->second.weight == 0;
 }
 
 /**

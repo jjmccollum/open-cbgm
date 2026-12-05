@@ -1520,6 +1520,84 @@ void autotest::run() {
 			u_test.passed = u_test.msg.empty();
 			mod_test.units.push_back(u_test);
 		}
+		current_unit = "witness_bulk_bitmap_comparisons";
+		if (target_test.empty() || target_test == current_unit) {
+			unit_test u_test;
+			u_test.name = current_unit;
+			try {
+				// Exercise >4096 passages so dense bitmaps trigger run optimization,
+				// including self-comparison, identical readings outside a local stemma,
+				// lacunae, and tie-preserving ancestor ranking.
+				const uint32_t passage_count = 4200;
+				pugi::xml_document bulk_doc;
+				auto tei = bulk_doc.append_child("TEI");
+				auto witnesses = tei.append_child("teiHeader").append_child("fileDesc")
+					.append_child("sourceDesc").append_child("listWit");
+				for (const char * wit_id : {"A", "B", "C"}) {
+					witnesses.append_child("witness").append_attribute("xml:id").set_value(wit_id);
+				}
+				auto body = tei.append_child("text").append_child("body");
+				for (uint32_t p = 0; p < passage_count; ++p) {
+					auto unit = body.append_child("app");
+					const string unit_id = "u" + to_string(p);
+					unit.append_attribute("xml:id").set_value(unit_id.c_str());
+					auto rdg_a = unit.append_child("rdg");
+					rdg_a.append_attribute("n").set_value("a");
+					if (p == 100) {
+						// Reading present on A and C, intentionally omitted from the local stemma.
+						rdg_a.append_attribute("wit").set_value("A C");
+					} else if (p % 1000 == 0) {
+						// Disagreement where A and B are prior to C.
+						rdg_a.append_attribute("wit").set_value("A B");
+						auto rdg_b = unit.append_child("rdg");
+						rdg_b.append_attribute("n").set_value("b");
+						rdg_b.append_attribute("wit").set_value("C");
+						auto graph = unit.append_child("note").append_child("graph");
+						graph.append_child("node").append_attribute("n").set_value("a");
+						graph.append_child("node").append_attribute("n").set_value("b");
+						auto arc = graph.append_child("arc");
+						arc.append_attribute("from").set_value("a");
+						arc.append_attribute("to").set_value("b");
+					} else if (p == 200) {
+						// Lacuna for C.
+						rdg_a.append_attribute("wit").set_value("A B");
+					} else {
+						rdg_a.append_attribute("wit").set_value("A B C");
+					}
+				}
+				const apparatus bulk_app(tei, false, {}, {}, {});
+				const witness wit_c("C", bulk_app, false);
+				const auto self = wit_c.get_genealogical_comparison_for_witness("C");
+				const auto vs_a = wit_c.get_genealogical_comparison_for_witness("A");
+				const auto vs_b = wit_c.get_genealogical_comparison_for_witness("B");
+				if (self.extant.cardinality() != passage_count - 1 || self.extant.contains(200) ||
+						!(self.agreements == self.extant) || !(self.explained == self.extant) || self.cost != 0) {
+					u_test.msg += "Expected bulk self-comparison to match extant passages with zero cost\n";
+				}
+				if (!vs_a.agreements.contains(100) || !vs_a.explained.contains(100) ||
+						vs_a.posterior.cardinality() != 5 || vs_a.cost != 5) {
+					u_test.msg += "Expected identical reading outside local stemma to agree and disagreements to be counted\n";
+				}
+				if (vs_b.extant.contains(100) || vs_b.posterior.cardinality() != 5) {
+					u_test.msg += "Expected lacuna at passage 100 for B to be excluded from mutually extant passages\n";
+				}
+				if (wit_c.get_potential_ancestor_ids() != list<string>{"A", "B"}) {
+					u_test.msg += "Expected A to rank ahead of B by one extra agreement\n";
+				}
+				// Verify second constructor preserves collation order on agreement ties.
+				genealogical_comparison tied_b = vs_b;
+				tied_b.agreements = vs_a.agreements;
+				const witness from_list("C", list<genealogical_comparison>{vs_a, tied_b});
+				if (from_list.get_potential_ancestor_ids() != list<string>{"A", "B"}) {
+					u_test.msg += "Expected list constructor to preserve collation order on tied potential ancestors\n";
+				}
+			}
+			catch (const exception & e) {
+				u_test.msg += string(e.what()) + "\n";
+			}
+			u_test.passed = u_test.msg.empty();
+			mod_test.units.push_back(u_test);
+		}
 		/**
 		 * Unit witness_get_substemmata
 		 */
@@ -2035,7 +2113,7 @@ int main(int argc, char* argv[]) {
 		{"variation_unit", {"variation_unit_constructor_1", "variation_unit_constructor_2", "variation_unit_constructor_3", "variation_unit_constructor_4", "variation_unit_get_base_siglum"}},
 		{"apparatus", {"apparatus_constructor", "apparatus_get_extant_passages_for_witness"}},
 		{"set_cover_solver", {"set_cover_solver_constructor", "set_cover_solver_get_unique_rows", "set_cover_solver_get_greedy_solution", "set_cover_solver_branch_results"}},
-		{"witness", {"witness_constructor_1", "witness_constructor_2", "witness_get_genealogical_comparison_for_witness_1", "witness_get_genealogical_comparison_for_witness_2", "witness_get_genealogical_comparison_for_witness_3", "witness_weighted_path_cost", "witness_compare_self_and_rank_ancestors", "witness_shared_comparison_index", "witness_large_reading_set", "witness_get_substemmata", "witness_get_substemmata_single_solution"}},
+		{"witness", {"witness_constructor_1", "witness_constructor_2", "witness_get_genealogical_comparison_for_witness_1", "witness_get_genealogical_comparison_for_witness_2", "witness_get_genealogical_comparison_for_witness_3", "witness_weighted_path_cost", "witness_compare_self_and_rank_ancestors", "witness_shared_comparison_index", "witness_large_reading_set", "witness_bulk_bitmap_comparisons", "witness_get_substemmata", "witness_get_substemmata_single_solution"}},
 		{"textual_flow", {"textual_flow_constructor_1", "textual_flow_constructor_2", "textual_flow_textual_flow_to_dot", "textual_flow_coherence_in_attestations_to_dot", "textual_flow_coherence_in_variant_passages_to_dot"}},
 		{"global_stemma", {"global_stemma_constructor", "global_stemma_to_dot"}}
 	});

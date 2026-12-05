@@ -2,6 +2,7 @@
 #define WITNESS_COMPARISON_INDEX_H
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -11,17 +12,27 @@
 #include "variation_unit.h"
 
 struct indexed_attestation {
-	std::size_t passage;
-	std::size_t reading;
+	std::uint32_t passage;
+	std::uint32_t reading;
 };
 
 struct reading_relationship {
-	bool agrees = false;
-	bool prior = false;
-	bool posterior = false;
-	bool common_ancestor = false;
-	bool classic_explained = false;
+	enum flag : std::uint8_t {
+		AGREES = 1 << 0,
+		PRIOR = 1 << 1,
+		POSTERIOR = 1 << 2,
+		COMMON_ANCESTOR = 1 << 3,
+		CLASSIC_EXPLAINED = 1 << 4
+	};
+
 	float weight = 0;
+	std::uint8_t flags = 0;
+
+	bool agrees() const { return (flags & AGREES) != 0; }
+	bool prior() const { return (flags & PRIOR) != 0; }
+	bool posterior() const { return (flags & POSTERIOR) != 0; }
+	bool common_ancestor() const { return (flags & COMMON_ANCESTOR) != 0; }
+	bool classic_explained() const { return (flags & CLASSIC_EXPLAINED) != 0; }
 };
 
 class witness_comparison_index {

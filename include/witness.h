@@ -38,7 +38,7 @@ private:
 	friend class textual_flow;
 	struct potential_ancestor_entry {
 		std::string id;
-		int connectivity;
+		int rank;
 		float strength;
 	};
 	std::string id;

@@ -192,17 +192,17 @@ witness::witness(const string & _id, const apparatus & app, bool classic) {
 	//Now iterate through the sorted list,
 	//copying only the IDs and precomputed textual-flow metadata of genealogically prior witnesses:
 	potential_ancestors.reserve(ancestors.size());
-	int con = -1;
-	uint64_t con_value = numeric_limits<uint64_t>::max();
+	int rank = -1;
+	uint64_t prev_agreements = numeric_limits<uint64_t>::max();
 	for (const auto & ancestor : ancestors) {
-		if (ancestor.agreements != con_value) {
-			con_value = ancestor.agreements;
-			++con;
+		if (ancestor.agreements != prev_agreements) {
+			prev_agreements = ancestor.agreements;
+			++rank;
 		}
 		const auto & comp = *ancestor.comparison;
 		const float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
 		potential_ancestor_ids.push_back(comp.secondary_wit);
-		potential_ancestors.push_back({comp.secondary_wit, con, strength});
+		potential_ancestors.push_back({comp.secondary_wit, rank, strength});
 	}
 	//Initialize the stemmatic ancestors list as empty:
 	stemmatic_ancestor_ids = list<string>();
@@ -234,17 +234,17 @@ witness::witness(const string & _id, const list<genealogical_comparison> & _gene
 		return c1.agreements > c2.agreements;
 	});
 	potential_ancestors.reserve(ancestors.size());
-	int con = -1;
-	uint64_t con_value = numeric_limits<uint64_t>::max();
+	int rank = -1;
+	uint64_t prev_agreements = numeric_limits<uint64_t>::max();
 	for (const auto & ancestor : ancestors) {
-		if (ancestor.agreements != con_value) {
-			con_value = ancestor.agreements;
-			++con;
+		if (ancestor.agreements != prev_agreements) {
+			prev_agreements = ancestor.agreements;
+			++rank;
 		}
 		const auto & comp = *ancestor.comparison;
 		const float strength = float(comp.posterior.cardinality() - comp.prior.cardinality()) / float(comp.extant.cardinality());
 		potential_ancestor_ids.push_back(comp.secondary_wit);
-		potential_ancestors.push_back({comp.secondary_wit, con, strength});
+		potential_ancestors.push_back({comp.secondary_wit, rank, strength});
 	}
 	//Initialize the stemmatic ancestors list as empty:
 	stemmatic_ancestor_ids = list<string>();

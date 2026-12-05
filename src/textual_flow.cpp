@@ -70,7 +70,7 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 			const bool wit_rdg_in_stemma = ls.has_zero_weight_path(wit_rdg, wit_rdg);
 			for (const auto & ancestor : potential_ancestors) {
 				//If we reach the connectivity limit, then exit the loop early:
-				if (ancestor.connectivity >= connectivity) {
+				if (ancestor.rank >= connectivity) {
 					break;
 				}
 				//If this potential ancestor agrees with the current witness here, then add an edge for it:
@@ -88,7 +88,7 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 						e.descendant = wit_id;
 						e.ancestor = ancestor.id;
 						e.type = flow_type::EQUAL;
-						e.connectivity = ancestor.connectivity;
+						e.connectivity = ancestor.rank;
 						e.strength = ancestor.strength;
 						edges.push_back(e);
 						break;
@@ -102,7 +102,7 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 			vector<pair<const string *, bool>> distinct_rdgs;
 			for (const auto & ancestor : potential_ancestors) {
 				//If we reach the connectivity limit, then exit the loop early:
-				if (ancestor.connectivity >= connectivity) {
+				if (ancestor.rank >= connectivity) {
 					break;
 				}
 				//If this potential ancestor has a reading we haven't encountered yet, then add an edge for it:
@@ -126,7 +126,7 @@ textual_flow::textual_flow(const variation_unit & vu, const list<witness> & witn
 						e.descendant = wit_id;
 						e.ancestor = ancestor.id;
 						e.type = wit_rdg.empty() ? flow_type::LOSS : flow_type::CHANGE;
-						e.connectivity = ancestor.connectivity;
+						e.connectivity = ancestor.rank;
 						e.strength = ancestor.strength;
 						edges.push_back(e);
 					}

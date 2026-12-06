@@ -39,6 +39,7 @@ private:
 	std::list<local_stemma_edge> edges;
 	std::list<std::string> roots;
 	std::map<std::pair<std::string, std::string>, local_stemma_path> paths;
+	bool has_nontrivial_zero_weight_path = false;
 public:
 	local_stemma();
 	local_stemma(const pugi::xml_node & xml, const std::string & vu_id, const std::string & vu_label, const std::set<std::pair<std::string, std::string>> & split_pairs, const std::set<std::string> & trivial_readings, const std::set<std::string> & dropped_readings);
@@ -52,6 +53,7 @@ public:
 	std::map<std::pair<std::string, std::string>, local_stemma_path> get_paths() const;
 	bool path_exists(const std::string & r1, const std::string & r2) const;
 	local_stemma_path get_path(const std::string & r1, const std::string & r2) const;
+	bool has_zero_weight_path(const std::string & r1, const std::string & r2) const;
 	bool common_ancestor_exists(const std::string & r1, const std::string & r2) const;
 	bool readings_agree(const std::string & r1, const std::string & r2) const;
 	void to_dot(std::ostream & out, bool print_weights=false);

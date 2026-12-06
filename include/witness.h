@@ -10,6 +10,7 @@
 
 #include <string>
 #include <list>
+#include <vector>
 #include <unordered_map>
 
 #include <roaring/roaring.hh>
@@ -35,9 +36,15 @@ struct genealogical_comparison {
 class witness {
 private:
 	friend class textual_flow;
+	struct potential_ancestor_entry {
+		std::string id;
+		int rank;
+		float strength;
+	};
 	std::string id;
 	std::unordered_map<std::string, genealogical_comparison> genealogical_comparisons;
 	std::list<std::string> potential_ancestor_ids;
+	std::vector<potential_ancestor_entry> potential_ancestors;
 	std::list<std::string> stemmatic_ancestor_ids;
 public:
 	witness();
